@@ -2377,6 +2377,54 @@ URM_TEST(TestClusterTypeResourceTuneRequest1, {
     delete[] resourceList;
 })
 
+URM_TEST(TestClusterTypeResourcePriorityPerCluster, {
+    int32_t firstClusterID = baseline.getExpectedPhysicalCluster(0);
+    int32_t secondClusterID = baseline.getExpectedPhysicalCluster(1);
+    if(firstClusterID == -1 || secondClusterID == -1) {
+        LOG_SKIP("Two Logical Clusters not found on test device, Skipping Test Case")
+        SKIP
+    }
+
+    std::string nodePath = GET_FULL_NODE_PATH("cluster_type_resource_%d_cluster_id.txt");
+
+    char path[128];
+    snprintf(path, sizeof(path), nodePath.c_str(), secondClusterID);
+    std::string testResourceName = std::string(path);
+    int32_t testResourceOriginalValue = 180;
+    int32_t newValue;
+
+    newValue = C_STOI(AuxRoutines::readFromFile(testResourceName));
+    E_ASSERT((newValue == testResourceOriginalValue));
+
+    SysResource* resourceList = new SysResource[1];
+    memset(&resourceList[0], 0, sizeof(SysResource));
+    resourceList[0].mResCode = CONSTRUCT_RES_CODE(0xff, 0x000a);
+    resourceList[0].mResInfo = SET_RESOURCE_CLUSTER_VALUE(resourceList[0].mResInfo, 0);
+    resourceList[0].mNumValues = 1;
+    resourceList[0].mResValue.value = 440;
+    tuneResources(5000, RequestPriority::REQ_PRIORITY_HIGH, 1, resourceList);
+
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+
+    // A lower priority request for another cluster must still be applied
+    resourceList[0].mResInfo = SET_RESOURCE_CLUSTER_VALUE(resourceList[0].mResInfo, 1);
+    resourceList[0].mResValue.value = 550;
+    tuneResources(5000, RequestPriority::REQ_PRIORITY_LOW, 1, resourceList);
+
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    newValue = C_STOI(AuxRoutines::readFromFile(testResourceName));
+    std::cout<<LOG_BASE<<testResourceName<<" Configured Value: "<<newValue<<std::endl;
+    E_ASSERT((newValue == 550));
+
+    std::this_thread::sleep_for(std::chrono::seconds(7));
+
+    newValue = C_STOI(AuxRoutines::readFromFile(testResourceName));
+    E_ASSERT((newValue == testResourceOriginalValue));
+
+    delete[] resourceList;
+})
+
 URM_TEST(TestClusterTypeResourceTuneRequest2, {
     int32_t physicalClusterID = baseline.getExpectedPhysicalCluster(2);
     if(physicalClusterID == -1) {

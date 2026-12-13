@@ -107,13 +107,13 @@ private:
     /**
      * @brief Data structure storing the currently applied priority for each resource.
      */
-    std::vector<int32_t> mCurrentlyAppliedPriority;
+    std::vector<std::vector<int32_t>> mCurrentlyAppliedPriority;
 
     CocoTable();
 
     void timerExpired(Request* req);
-    void applyAction(ResIterable* currNode, int32_t index, int8_t priority);
-    void removeAction(int32_t index, Resource* resource);
+    void applyAction(ResIterable* currNode, int32_t primaryIndex, int32_t secondaryIndex, int8_t priority);
+    void removeAction(int32_t primaryIndex, int32_t secondaryIndex, Resource* resource);
 
     int32_t getCocoTablePrimaryIndex(uint32_t resCode);
     int32_t getCocoTableSecondaryIndex(Resource* resource, int8_t priority);
