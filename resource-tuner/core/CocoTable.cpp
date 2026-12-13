@@ -52,9 +52,7 @@ std::mutex CocoTable::instanceProtectionLock {};
 
 CocoTable::CocoTable() {
     this->mResourceRegistry = ResourceRegistry::getInstance();
-    int32_t totalResources = this->mResourceRegistry->getTotalResourcesCount();
 
-    this->mCurrentlyAppliedPriority.resize(totalResources, -1);
 
     std::vector<int32_t> clusterIDs;
     TargetRegistry::getInstance()->getClusterIDs(clusterIDs);
@@ -131,6 +129,7 @@ CocoTable::CocoTable() {
             innerVec[i] = new DLManager(COCO_TABLE_DL_NR);
         }
         this->mCocoTable.push_back(innerVec);
+        this->mCurrentlyAppliedPriority.emplace_back(vectorSize / TOTAL_PRIORITIES, -1);
     }
 }
 
@@ -140,13 +139,15 @@ int8_t CocoTable::needsAllocation(Resource* res) {
            (rConf->mPolicy != Policy::PASS_THROUGH_APPEND);
 }
 
-void CocoTable::applyAction(ResIterable* currNode, int32_t index, int8_t priority) {
+void CocoTable::applyAction(ResIterable* currNode, int32_t primaryIndex, int32_t secondaryIndex, int8_t priority) {
     if(currNode == nullptr || currNode->mData == nullptr) return;
 
     Resource* resource = (Resource*) currNode->mData;
 
-    if(this->mCurrentlyAppliedPriority[index] >= priority ||
-       this->mCurrentlyAppliedPriority[index] == -1) {
+    // One entry per core / cluster / cgroup, so that they are arbitrated independently.
+    int32_t& appliedPriority =
+        this->mCurrentlyAppliedPriority[primaryIndex][secondaryIndex / TOTAL_PRIORITIES];
+    if(appliedPriority >= priority || appliedPriority == -1) {
         ResConfInfo* resourceConfig = this->mResourceRegistry->getResConf(resource->getResCode());
         if(resourceConfig->mModes & UrmSettings::targetConfigs.currMode) {
             // Check if a custom Applier (Callback) has been provided for this Resource, if yes, then call it
@@ -155,7 +156,7 @@ void CocoTable::applyAction(ResIterable* currNode, int32_t index, int8_t priorit
             if(resourceConfig->mResourceApplierCallback != nullptr) {
                 resourceConfig->mResourceApplierCallback(resource);
             }
-            this->mCurrentlyAppliedPriority[index] = priority;
+            appliedPriority = priority;
         } else {
             TYPELOGV(NOTIFY_RESMODE_REJECT, resource->getResCode(), UrmSettings::targetConfigs.currMode);
         }
@@ -174,14 +175,14 @@ void CocoTable::fastPathApply(Resource* resource) {
     }
 }
 
-void CocoTable::removeAction(int32_t index, Resource* resource) {
+void CocoTable::removeAction(int32_t primaryIndex, int32_t secondaryIndex, Resource* resource) {
     if(resource == nullptr) return;
     ResConfInfo* resConfInfo = this->mResourceRegistry->getResConf(resource->getResCode());
     if(resConfInfo != nullptr) {
         if(resConfInfo->mResourceTearCallback != nullptr) {
             resConfInfo->mResourceTearCallback(resource);
         }
-        this->mCurrentlyAppliedPriority[index] = -1;
+        this->mCurrentlyAppliedPriority[primaryIndex][secondaryIndex / TOTAL_PRIORITIES] = -1;
     }
 }
 
@@ -279,7 +280,7 @@ int8_t CocoTable::insertInCocoTable(ResIterable* newNode, int8_t priority) {
             // Insert this Request at the head of the linked list and apply it.
             if(RC_IS_OK(dlm->insert(newNode, DLOptions::INSERT_START))) {
                 if(dlm->isNodeNth(0, newNode)) {
-                    this->applyAction(newNode, primaryIndex, priority);
+                    this->applyAction(newNode, primaryIndex, secondaryIndex, priority);
                 }
             }
             break;
@@ -289,7 +290,7 @@ int8_t CocoTable::insertInCocoTable(ResIterable* newNode, int8_t priority) {
             // If the request ends up at the head of the resource DLL, apply it
             if(RC_IS_OK(dlm->insertWithPolicy(newNode, comparHBetter))) {
                 if(dlm->isNodeNth(0, newNode)) {
-                    this->applyAction(newNode, primaryIndex, priority);
+                    this->applyAction(newNode, primaryIndex, secondaryIndex, priority);
                 }
             }
             break;
@@ -299,7 +300,7 @@ int8_t CocoTable::insertInCocoTable(ResIterable* newNode, int8_t priority) {
             // If the request ends up at the head of the resource DLL, apply it
             if(RC_IS_OK(dlm->insertWithPolicy(newNode, comparLBetter))) {
                 if(dlm->isNodeNth(0, newNode)) {
-                    this->applyAction(newNode, primaryIndex, priority);
+                    this->applyAction(newNode, primaryIndex, secondaryIndex, priority);
                 }
             }
             break;
@@ -308,7 +309,7 @@ int8_t CocoTable::insertInCocoTable(ResIterable* newNode, int8_t priority) {
             // Insert the request at the end of the Resource DLL.
             if(RC_IS_OK(dlm->insert(newNode))) {
                 if(dlm->isNodeNth(0, newNode)) {
-                    this->applyAction(newNode, primaryIndex, priority);
+                    this->applyAction(newNode, primaryIndex, secondaryIndex, priority);
                 }
             }
             break;
@@ -501,10 +502,11 @@ int8_t CocoTable::removeRequest(Request* request) {
 
             for(int32_t prioLevel = 0; prioLevel < TOTAL_PRIORITIES; prioLevel++) {
                 if(this->mCocoTable[primaryIndex][prioLevel + reIndexIncrement]->mHead != nullptr) {
-                    this->mCurrentlyAppliedPriority[primaryIndex] = prioLevel;
+                    this->mCurrentlyAppliedPriority[primaryIndex][reIndexIncrement / TOTAL_PRIORITIES] = prioLevel;
                     this->applyAction(
                         static_cast<ResIterable*>(this->mCocoTable[primaryIndex][prioLevel + reIndexIncrement]->mHead),
                         primaryIndex,
+                        prioLevel + reIndexIncrement,
                         prioLevel
                     );
                     allListsEmpty = false;
@@ -512,7 +514,7 @@ int8_t CocoTable::removeRequest(Request* request) {
                 }
             }
             if(allListsEmpty == true) {
-                this->removeAction(primaryIndex, resource);
+                this->removeAction(primaryIndex, secondaryIndex, resource);
             }
 
         } else {
@@ -520,7 +522,7 @@ int8_t CocoTable::removeRequest(Request* request) {
             // Check if current node is at the head
             if(nodeIsHead) {
                 // If it is head, Apply the next node (i.e. the next Request)
-                this->applyAction(static_cast<ResIterable*>(dlm->mHead), primaryIndex, priority);
+                this->applyAction(static_cast<ResIterable*>(dlm->mHead), primaryIndex, secondaryIndex, priority);
             }
             // If node is not head, it implies some other Request is already applied
             // for this Resource, hence no action is needed here.
