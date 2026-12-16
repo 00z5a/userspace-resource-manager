@@ -173,3 +173,15 @@ ResourceConfigs:
     Modes: ["display_on", "display_off"]
     Policy: "pass_through"
     ApplyType: "global"
+
+  - ResType: "0xff"
+    ResID: "0x0020"
+    Name: "TEST_RESOURCE_CORE_imitate"
+    Path: "/tmp/*/urm/tests/nodes/core_type_resource_%d_core_id.txt"
+    Supported: true
+    HighThreshold: 2048
+    LowThreshold: 0
+    Permissions: "third_party"
+    Modes: ["display_on", "doze"]
+    Policy: "pass_through"
+    ApplyType: "core"

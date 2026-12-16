@@ -67,6 +67,7 @@ static ErrCode translateToPhysicalIDs(Resource* resource) {
         case ResourceApplyType::APPLY_CORE: {
             int32_t coreValue = resource->getCoreValue();
             int32_t clusterValue = resource->getClusterValue();
+            int8_t isSingleCore = coreValue != 0;
 
             if(coreValue < 0) {
                 TYPELOGV(VERIFIER_INVALID_LOGICAL_CORE, coreValue);
@@ -89,6 +90,7 @@ static ErrCode translateToPhysicalIDs(Resource* resource) {
 
             resource->setCoreValue(coreValue);
             resource->setClusterValue(clusterValue);
+            resource->setPhysicalCoreZero(isSingleCore && coreValue == 0);
             return RC_SUCCESS;
         }
 

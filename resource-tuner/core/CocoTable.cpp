@@ -75,7 +75,8 @@ CocoTable::CocoTable() {
         For the Resource if there is no level of conflict (i.e. apply type is "global"), then a vector of size 4 will be
         allocated, where each of the 4 entry corresponds to a different priority, as Currently 4 priority levels are supported (SH / SL and TPH / TPL)
         In case of Conflicts:
-        - For a Resource with Core Level Conflict (i.e. apply type is "core") a vector of size: 4 * NUMBER_OF_CORES will be created
+        - For a Resource with Core Level Conflict (i.e. apply type is "core") a vector of size: 4 * (NUMBER_OF_CORES + NUMBER_OF_CLUSTERS)
+          will be created, the last 4 * NUMBER_OF_CLUSTERS entries hold the requests which target all the cores of a cluster
         - For a Resource with Cluster Level Conflict (i.e. apply type is "cluster") a vector of size: 4 * NUMBER_OF_CLUSTER will be created
         - For a Resource with CGroup Level Conflict (i.e. apply type is "cgroup") a vector of size: 4 * NUMBER_OF_CGROUPS_CREATED will be created
 
@@ -112,7 +113,7 @@ CocoTable::CocoTable() {
         size_t vectorSize = TOTAL_PRIORITIES;
         if(resourceConfig->mApplyType == ResourceApplyType::APPLY_CORE) {
             int32_t totalCoreCount = UrmSettings::targetConfigs.mTotalCoreCount;
-            vectorSize = TOTAL_PRIORITIES * totalCoreCount;
+            vectorSize = TOTAL_PRIORITIES * (totalCoreCount + this->mFlatClusterMap.size());
 
         } else if(resourceConfig->mApplyType == ResourceApplyType::APPLY_CLUSTER) {
             int32_t totalClusterCount = UrmSettings::targetConfigs.mTotalClusterCount;
@@ -208,8 +209,15 @@ int32_t CocoTable::getCocoTableSecondaryIndex(Resource* resource, int8_t priorit
     ResConfInfo* resConfInfo = this->mResourceRegistry->getResConf(resource->getResCode());
 
     if(resConfInfo->mApplyType == ResourceApplyType::APPLY_CORE) {
-        int32_t physicalCore = resource->getCoreValue();
-        return physicalCore * TOTAL_PRIORITIES + priority;
+        int32_t index = resource->getCoreValue();
+        if(resource->targetsAllCores()) {
+            auto cluster = this->mFlatClusterMap.find(resource->getClusterValue());
+            if(cluster == this->mFlatClusterMap.end()) return -1;
+            index = UrmSettings::targetConfigs.mTotalCoreCount + cluster->second;
+        } else if(index >= UrmSettings::targetConfigs.mTotalCoreCount) {
+            return -1;
+        }
+        return index * TOTAL_PRIORITIES + priority;
 
     } else if(resConfInfo->mApplyType == ResourceApplyType::APPLY_CLUSTER) {
         int32_t physicalCluster = resource->getClusterValue();

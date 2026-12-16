@@ -149,7 +149,7 @@ void defaultCoreLevelApplierCb(void* context) {
 
     // Get the Core ID
     int32_t coreID = resource->getCoreValue();
-    if(coreID == 0) {
+    if(resource->targetsAllCores()) {
         // Apply to all cores in the specified cluster
         int32_t clusterID = resource->getClusterValue();
         ClusterInfo* cinfo = TargetRegistry::getInstance()->getClusterInfo(clusterID);
@@ -194,7 +194,7 @@ void defaultCoreLevelTearCb(void* context) {
 
     // Get the Core ID
     int32_t coreID = resource->getCoreValue();
-    if(coreID == 0) {
+    if(resource->targetsAllCores()) {
         // Apply to all cores in the specified cluster
         int32_t clusterID = resource->getClusterValue();
         ClusterInfo* cinfo = TargetRegistry::getInstance()->getClusterInfo(clusterID);

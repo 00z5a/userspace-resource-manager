@@ -31,6 +31,14 @@ int32_t Resource::getClusterValue() const {
     return (int32_t)(this->mResInfo >> 8) & ((1 << 8) - 1);
 }
 
+// Bit of mResInfo, set after logical to physical translation, to tell physical core 0
+// apart from "all the cores of the cluster", both of which have a core value of 0.
+static const uint32_t physicalCoreZeroBit = 1u << 24;
+
+int8_t Resource::targetsAllCores() const {
+    return this->getCoreValue() == 0 && (this->mResInfo & physicalCoreZeroBit) == 0;
+}
+
 int32_t Resource::getResInfo() const {
     return this->mResInfo;
 }
@@ -63,6 +71,14 @@ void Resource::setCoreValue(int32_t core) {
 
 void Resource::setClusterValue(int32_t cluster) {
     this->mResInfo = (this->mResInfo ^ (this->getClusterValue() << 8)) | (cluster << 8);
+}
+
+void Resource::setPhysicalCoreZero(int8_t isPhysicalCoreZero) {
+    if(isPhysicalCoreZero) {
+        this->mResInfo |= physicalCoreZeroBit;
+    } else {
+        this->mResInfo &= ~physicalCoreZeroBit;
+    }
 }
 
 void Resource::setResCode(uint32_t resCode) {

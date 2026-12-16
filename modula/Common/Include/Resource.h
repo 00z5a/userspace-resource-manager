@@ -61,6 +61,12 @@ public:
 
     int32_t getCoreValue() const;
     int32_t getClusterValue() const;
+    /**
+     * @brief For a Resource with ApplyType "core": whether it targets all the cores
+     *        of its cluster. A core value of 0 stands for all cores, unless the Resource
+     *        was marked (via setPhysicalCoreZero) as targeting physical core 0 alone.
+     */
+    int8_t targetsAllCores() const;
     int32_t getResInfo() const;
     int32_t getOptionalInfo() const;
     uint32_t getResCode() const;
@@ -70,6 +76,7 @@ public:
 
     void setCoreValue(int32_t core);
     void setClusterValue(int32_t cluster);
+    void setPhysicalCoreZero(int8_t isPhysicalCoreZero);
     void setResCode(uint32_t resCode);
     void setResInfo(int32_t resInfo);
     void setOptionalInfo(int32_t optionalInfo);

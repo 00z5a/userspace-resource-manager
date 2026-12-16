@@ -3478,6 +3478,130 @@ URM_TEST(TestWriteTo_pm_qos_resume_latency_us2, {
     delete[] resourceList;
 })
 
+URM_TEST(TestCoreTypeResourceAllCoresOfTwoClusters, {
+    int32_t physicalClusterIDs[2] = {
+        baseline.getExpectedPhysicalCluster(0),
+        baseline.getExpectedPhysicalCluster(1)
+    };
+    if(physicalClusterIDs[0] == -1 || physicalClusterIDs[1] == -1) {
+        LOG_SKIP("Two Logical Clusters not found on test device, Skipping Test Case")
+        SKIP
+    }
+
+    // The physical ID of a cluster is also the ID of its first core
+    std::string nodePath = GET_FULL_NODE_PATH("core_type_resource_%d_core_id.txt");
+    std::string testResourceNames[2];
+    int32_t originalValues[2];
+
+    for(int32_t i = 0; i < 2; i++) {
+        char path[128];
+        snprintf(path, sizeof(path), nodePath.c_str(), physicalClusterIDs[i]);
+        testResourceNames[i] = std::string(path);
+        originalValues[i] = C_STOI(AuxRoutines::readFromFile(testResourceNames[i]));
+        if(originalValues[i] == -1) {
+            LOG_SKIP("No test node for the first core of a cluster, Skipping Test Case")
+            SKIP
+        }
+    }
+
+    SysResource* resourceList = new SysResource[2];
+    memset(resourceList, 0, 2 * sizeof(SysResource));
+    for(int32_t i = 0; i < 2; i++) {
+        // Core value 0: all the cores of logical cluster i
+        resourceList[i].mResCode = CONSTRUCT_RES_CODE(0xff, 0x0020);
+        resourceList[i].mResInfo = SET_RESOURCE_CLUSTER_VALUE(resourceList[i].mResInfo, i);
+        resourceList[i].mNumValues = 1;
+        resourceList[i].mResValue.value = 515;
+    }
+
+    int64_t handle = tuneResources(-1, RequestPriority::REQ_PRIORITY_HIGH, 2, resourceList);
+    E_ASSERT((handle > 0));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+
+    int32_t configuredValues[2];
+    for(int32_t i = 0; i < 2; i++) {
+        configuredValues[i] = C_STOI(AuxRoutines::readFromFile(testResourceNames[i]));
+        std::cout<<LOG_BASE<<testResourceNames[i]<<" Configured Value: "<<configuredValues[i]<<std::endl;
+    }
+
+    untuneResources(handle);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    int32_t resetValues[2];
+    for(int32_t i = 0; i < 2; i++) {
+        resetValues[i] = C_STOI(AuxRoutines::readFromFile(testResourceNames[i]));
+        std::cout<<LOG_BASE<<testResourceNames[i]<<" Reset Value: "<<resetValues[i]<<std::endl;
+    }
+
+    for(int32_t i = 0; i < 2; i++) {
+        E_ASSERT((configuredValues[i] == 515));
+        E_ASSERT((resetValues[i] == originalValues[i]));
+    }
+
+    delete[] resourceList;
+})
+
+URM_TEST(TestCoreTypeResourceFirstCoreOfCluster, {
+    // Find the logical cluster which starts at cpu0, and check that it has
+    // more than one core.
+    int32_t logicalClusterID = -1;
+    int32_t clusterCount = baseline.getExpectedClusterCount();
+    int8_t hasSecondCore = baseline.getExpectedCoreCount() > 1;
+    for(int32_t i = 0; i < clusterCount; i++) {
+        int32_t physicalClusterID = baseline.getExpectedPhysicalCluster(i);
+        if(physicalClusterID == 0) logicalClusterID = i;
+        if(physicalClusterID == 1) hasSecondCore = false;
+    }
+
+    if(logicalClusterID == -1 || !hasSecondCore) {
+        LOG_SKIP("No multi core cluster starting at cpu0 on test device, Skipping Test Case")
+        SKIP
+    }
+
+    std::string nodePath = GET_FULL_NODE_PATH("core_type_resource_%d_core_id.txt");
+    std::string testResourceNames[2];
+    int32_t originalValues[2];
+
+    for(int32_t i = 0; i < 2; i++) {
+        char path[128];
+        snprintf(path, sizeof(path), nodePath.c_str(), i);
+        testResourceNames[i] = std::string(path);
+        originalValues[i] = C_STOI(AuxRoutines::readFromFile(testResourceNames[i]));
+        if(originalValues[i] == -1) {
+            LOG_SKIP("No test nodes for cpu0 and cpu1, Skipping Test Case")
+            SKIP
+        }
+    }
+
+    SysResource* resourceList = new SysResource[1];
+    memset(resourceList, 0, sizeof(SysResource));
+    resourceList[0].mResCode = CONSTRUCT_RES_CODE(0xff, 0x0020);
+    // Logical core 1 of this cluster is cpu0
+    resourceList[0].mResInfo = (logicalClusterID << 8) | 1;
+    resourceList[0].mNumValues = 1;
+    resourceList[0].mResValue.value = 626;
+
+    int64_t handle = tuneResources(-1, RequestPriority::REQ_PRIORITY_HIGH, 1, resourceList);
+    E_ASSERT((handle > 0));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+
+    int32_t firstCoreValue = C_STOI(AuxRoutines::readFromFile(testResourceNames[0]));
+    int32_t secondCoreValue = C_STOI(AuxRoutines::readFromFile(testResourceNames[1]));
+    std::cout<<LOG_BASE<<testResourceNames[0]<<" Configured Value: "<<firstCoreValue<<std::endl;
+    std::cout<<LOG_BASE<<testResourceNames[1]<<" Value: "<<secondCoreValue<<std::endl;
+
+    untuneResources(handle);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    int32_t resetValue = C_STOI(AuxRoutines::readFromFile(testResourceNames[0]));
+
+    E_ASSERT((firstCoreValue == 626));
+    E_ASSERT((secondCoreValue == originalValues[1]));
+    E_ASSERT((resetValue == originalValues[0]));
+
+    delete[] resourceList;
+})
+
 /*
  * Description:
  * This Section contains tests which aim to verify the correctness of Signal (GRAB / FREE) Application.
